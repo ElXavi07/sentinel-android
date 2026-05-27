@@ -1,0 +1,8 @@
+-keep class com.borderprivacy.security.MainActivity { *; }
+-keep class com.borderprivacy.security.BorderDeviceAdminReceiver { *; }
+-keep class com.borderprivacy.security.BootReceiver { *; }
+-keep class com.borderprivacy.security.BootStateTracker$Receiver { *; }
+-keep class com.borderprivacy.security.AuditMonitorService { *; }
+-keep class com.borderprivacy.security.UnexpectedRebootNotification { *; }
+-keep class com.borderprivacy.security.LockScreenDuressHook { *; }
+-keepattributes Signature,InnerClasses,EnclosingMethod

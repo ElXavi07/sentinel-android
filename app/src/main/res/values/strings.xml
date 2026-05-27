@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Sentinel Privacy</string>
+    <string name="app_description">Lock screen duress PIN — silently switches to decoy profile when duress PIN is entered at the Android lock screen.</string>
+</resources>

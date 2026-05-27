@@ -1,0 +1,1 @@
+Run tools/generate_trust_keys.py to create trust_public_key.der in this directory.

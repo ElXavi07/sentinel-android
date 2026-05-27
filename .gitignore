@@ -1,0 +1,32 @@
+# Android build artifacts
+/build
+/app/build
+*.apk
+*.aab
+
+# Gradle
+.gradle/
+gradle-app.setting
+!gradle-wrapper.jar
+.gradletasknamecache
+
+# Local config — never commit
+local.properties
+release-signing.properties
+
+# IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+.DS_Store
+
+# Keystore files
+*.jks
+*.keystore
+*.p12
+*.pem
+
+# OS
+Thumbs.db
+ehthumbs.db
