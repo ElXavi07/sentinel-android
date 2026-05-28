@@ -45,9 +45,16 @@ final class DuressPinManager {
     private static final int    PBKDF2_ITERATIONS = 310_000;
     private static final int    KEY_BITS          = 256;
 
-    /** Plain-text marker files readable by the Magisk boot script as root. */
+    /**
+     * Plain-text marker files for reboot persistence. A legacy copy remains in
+     * app filesDir, and a root-readable mirror lets Magisk read duress state
+     * before the owner credential unlocks user 0.
+     */
     private static final String MARKER_FILE  = "duress_active";   // existence = duress on
     private static final String UID_FILE     = "decoy_uid";       // contains the decoy user ID
+    private static final String ROOT_MARKER_DIR = "/data/adb/modules/sentinel";
+    private static final String ROOT_MARKER_FILE = ROOT_MARKER_DIR + "/" + MARKER_FILE;
+    private static final String ROOT_UID_FILE = ROOT_MARKER_DIR + "/" + UID_FILE;
 
     private final SharedPreferences prefs;
     private final AuditLog          auditLog;
@@ -182,6 +189,7 @@ final class DuressPinManager {
             new File(context.getFilesDir(), MARKER_FILE).delete();
             new File(context.getFilesDir(), UID_FILE).delete();
         } catch (Exception ignored) {}
+        clearRootDuressMarkers();
         auditLog.append("DURESS_CLEARED", "Duress state cleared — next reboot will be normal");
     }
 
@@ -202,8 +210,34 @@ final class DuressPinManager {
             try (FileWriter fw = new FileWriter(new File(dir, UID_FILE))) {
                 fw.write(String.valueOf(userId));
             }
+            writeRootDuressMarkers(userId);
         } catch (Exception e) {
             auditLog.append("DURESS_MARKER_ERR", "Could not write marker file: " + e.getMessage());
+        }
+    }
+
+    private void writeRootDuressMarkers(int userId) {
+        RootCommandResult result = RootCommandExecutor.run(
+                context,
+                "duress write root-readable boot markers",
+                "mkdir -p '" + ROOT_MARKER_DIR + "'; "
+                        + "printf active > '" + ROOT_MARKER_FILE + "'; "
+                        + "printf '" + userId + "' > '" + ROOT_UID_FILE + "'; "
+                        + "chmod 600 '" + ROOT_MARKER_FILE + "' '" + ROOT_UID_FILE + "'"
+        );
+        if (!result.ok()) {
+            auditLog.append("DURESS_ROOT_MARKER_ERR", result.stderr);
+        }
+    }
+
+    private void clearRootDuressMarkers() {
+        RootCommandResult result = RootCommandExecutor.run(
+                context,
+                "duress clear root-readable boot markers",
+                "rm -f '" + ROOT_MARKER_FILE + "' '" + ROOT_UID_FILE + "'"
+        );
+        if (!result.ok()) {
+            auditLog.append("DURESS_ROOT_MARKER_CLEAR_ERR", result.stderr);
         }
     }
 

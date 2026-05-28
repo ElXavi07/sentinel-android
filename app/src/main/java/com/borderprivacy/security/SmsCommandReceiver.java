@@ -395,25 +395,6 @@ public final class SmsCommandReceiver extends BroadcastReceiver {
         return "unknown";
     }
 
-    /** Builds a single human-readable status line from SharedPreferences state. */
-    private static String buildStatus(Context context) {
-        SharedPreferences p = context.getSharedPreferences(
-                AuditMonitorService.PREFS, Context.MODE_PRIVATE);
-        boolean lockdown = p.getBoolean(LockdownManager.PREF_LOCKDOWN_ACTIVE, false);
-        boolean usbBlock = p.getBoolean(AuditMonitorService.PREF_AUTO_BLOCK_USB_DATA, false);
-        boolean airplane = p.getBoolean(AuditMonitorService.PREF_LOCK_AIRPLANE_MODE, false);
-
-        StringBuilder sb = new StringBuilder("Device Status: ");
-        if (lockdown) {
-            sb.append("Lockdown Active.");
-        } else {
-            sb.append("Normal.");
-        }
-        if (usbBlock) sb.append(" USB Disabled.");
-        if (airplane) sb.append(" Airplane Mode Locked.");
-        return sb.toString();
-    }
-
     private void deleteSms(Context context, String sender, String body) {
         new Thread(() -> {
             try {

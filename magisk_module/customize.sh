@@ -23,6 +23,15 @@ fi
 # ── Remove existing user-installed copy ──────────────────────────────────────
 # If the app was previously sideloaded, Android shadows the system copy.
 # Remove it so the priv-app version takes effect after reboot.
+for REQUIRED_SCRIPT in \
+    "$MODPATH/udc_bfu_lockdown.sh" \
+    "$MODPATH/vfs_canary_watchdog.sh" \
+    "$MODPATH/core_dump_suppression.sh"; do
+    if [ ! -f "$REQUIRED_SCRIPT" ]; then
+        abort "ERROR: Required boot hook missing: $REQUIRED_SCRIPT"
+    fi
+done
+
 ui_print "- Removing any existing user-installed copy..."
 if pm list packages 2>/dev/null | grep -q "^package:${PKG}$"; then
     pm uninstall "$PKG" >/dev/null 2>&1 && \

@@ -4,6 +4,8 @@ import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
 
+import com.borderprivacy.security.admin.SentinelAdminReceiver;
+
 import org.json.JSONObject;
 
 /**
@@ -22,7 +24,7 @@ final class WipePolicy {
 
     WipePolicy(Context context) {
         dpm   = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
-        admin = new ComponentName(context, BorderDeviceAdminReceiver.class);
+        admin = new ComponentName(context, SentinelAdminReceiver.class);
     }
 
     boolean isAdminActive() {

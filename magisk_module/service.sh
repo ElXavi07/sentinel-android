@@ -23,14 +23,21 @@ if [ -x "$MODDIR/vfs_canary_watchdog.sh" ]; then
   "$MODDIR/vfs_canary_watchdog.sh"
 fi
 
-# App data directory (try both common paths)
+# Root-readable state is preferred because app filesDir is credential-encrypted
+# and unavailable before the owner unlocks user 0.
+ROOT_STATE_DIR="/data/adb/modules/sentinel"
+
+# App data directory legacy fallback (try both common paths)
 APP_DATA="/data/data/com.borderprivacy.security/files"
 APP_DATA_ALT="/data/user/0/com.borderprivacy.security/files"
 
 MARKER=""
 UID_FILE=""
 
-if [ -f "$APP_DATA/duress_active" ]; then
+if [ -f "$ROOT_STATE_DIR/duress_active" ]; then
+    MARKER="$ROOT_STATE_DIR/duress_active"
+    UID_FILE="$ROOT_STATE_DIR/decoy_uid"
+elif [ -f "$APP_DATA/duress_active" ]; then
     MARKER="$APP_DATA/duress_active"
     UID_FILE="$APP_DATA/decoy_uid"
 elif [ -f "$APP_DATA_ALT/duress_active" ]; then

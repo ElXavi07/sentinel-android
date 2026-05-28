@@ -145,6 +145,11 @@ public final class BootReceiver extends BroadcastReceiver {
         }
         // Restore lockdown state: re-lock airplane mode OFF, keep radios ON, restart USB block
         if (prefs.getBoolean(LockdownManager.PREF_LOCKDOWN_ACTIVE, false)) {
+            try {
+                new BootDefenseManager(app).armBfuUsbLock("lockdown restore after boot");
+            } catch (Exception e) {
+                auditLog.append("LOCKDOWN_RESTORE_BFU_ARM_ERR", e.getMessage());
+            }
             // Ensure WiFi + data are on (airplane mode locked OFF)
             ReceiverRootCommands.batch(app, "boot lockdown restore", new String[]{
                     "settings put global airplane_mode_on 0",

@@ -322,6 +322,14 @@ private fun CoreEngineSettingsScreen(
         }
         item {
             SecurityToggleRow(
+                title = "Failed-Password Auto-Wipe",
+                description = "Android Device Owner policy wipes after repeated failed lock-screen credentials.",
+                checked = vaultSettingsState.failedPasswordWipeEnabled,
+                onCheckedChange = vaultSettingsState.onFailedPasswordWipeChanged
+            )
+        }
+        item {
+            SecurityToggleRow(
                 title = "VFS Forensic Canary",
                 description = "Magisk inotifyd canary watcher.",
                 checked = vaultSettingsState.vfsCanaryEnabled,

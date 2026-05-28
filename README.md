@@ -18,6 +18,19 @@ It does not make a phone impossible to break. It raises the cost and effort of s
 
 See [docs/RELEASE_NOTES_1.0.9.md](docs/RELEASE_NOTES_1.0.9.md) for the longer explanation.
 
+## May 28, 2026 post-audit hardening
+
+After the 1.0.9 release audit, the public source was updated with the remaining wiring fixes:
+
+- Failed-password auto-wipe now uses the same `SentinelAdminReceiver` component that Device Owner provisioning uses.
+- The Device Admin policy XML now declares wipe support.
+- Core Engine Settings now exposes and applies the failed-password auto-wipe policy.
+- Lockdown boot restore re-arms the persistent BFU USB state file before applying runtime USB commands.
+- Duress reboot markers are mirrored into root-readable Magisk state so the boot script can see them before owner unlock.
+- The Magisk module metadata and boot scripts now match the 1.0.9 app release.
+
+See [docs/FEATURE_ARCHITECTURE_AND_AUDIT_2026-05-28.md](docs/FEATURE_ARCHITECTURE_AND_AUDIT_2026-05-28.md) for the full feature map, how each feature works, why it works, and the remaining limitations.
+
 ## For everyday users
 
 SentinelPrivacy is meant to help when a phone may be searched, taken, rebooted, plugged into another machine, or accessed under pressure.
@@ -65,7 +78,7 @@ The duress PIN and SMS keyword are stored in a way that makes offline guessing h
 Device Owner enrollment example:
 
 ```bash
-adb shell dpm set-device-owner com.borderprivacy.security/.BorderDeviceAdminReceiver
+adb shell dpm set-device-owner com.borderprivacy.security/.admin.SentinelAdminReceiver
 ```
 
 ## Building

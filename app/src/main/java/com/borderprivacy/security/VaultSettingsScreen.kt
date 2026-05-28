@@ -53,6 +53,7 @@ data class VaultSettingsState(
     val smsCommandEnabled: Boolean,
     val volumeDuressEnabled: Boolean,
     val watchdogReceiverEnabled: Boolean,
+    val failedPasswordWipeEnabled: Boolean,
     val emergencyReportingNumber: String,
     val onFortressModeChanged: (Boolean) -> Unit,
     val onVfsCanaryChanged: (Boolean) -> Unit,
@@ -62,6 +63,7 @@ data class VaultSettingsState(
     val onSmsCommandChanged: (Boolean) -> Unit,
     val onVolumeDuressChanged: (Boolean) -> Unit,
     val onWatchdogReceiverChanged: (Boolean) -> Unit,
+    val onFailedPasswordWipeChanged: (Boolean) -> Unit,
     val onSmsTriggerKeywordChanged: (String) -> Unit,
     val onEmergencyReportingNumberChanged: (String) -> Unit
 )
@@ -85,6 +87,7 @@ fun rememberVaultSettingsState(): VaultSettingsState {
     val smsCommand = remember { mutableStateOf(SmsCommandReceiver.isEnabled(context)) }
     val volumeDuress = rememberBooleanPreference(prefs, "volume_duress_enabled", false)
     val watchdogReceiver = rememberBooleanPreference(prefs, PREF_WATCHDOG_RECEIVER, true)
+    val failedPasswordWipe = remember { mutableStateOf(WipePolicy(context).getMaxFailures() > 0) }
     var emergencyReportingNumber by remember {
         mutableStateOf(smsPrefs.getString("emergency_reporting_number", "") ?: "")
     }
@@ -98,6 +101,7 @@ fun rememberVaultSettingsState(): VaultSettingsState {
         smsCommandEnabled = smsCommand.value,
         volumeDuressEnabled = volumeDuress.value,
         watchdogReceiverEnabled = watchdogReceiver.value,
+        failedPasswordWipeEnabled = failedPasswordWipe.value,
         emergencyReportingNumber = emergencyReportingNumber,
         onFortressModeChanged = { enabled ->
             fortressMode.value = enabled
@@ -176,6 +180,22 @@ fun rememberVaultSettingsState(): VaultSettingsState {
                 NetworkWatchdog.startPersistent(context)
             } else {
                 NetworkWatchdog.stopPersistent(context)
+            }
+        },
+        onFailedPasswordWipeChanged = { enabled ->
+            failedPasswordWipe.value = enabled
+            scope.launch(Dispatchers.IO) {
+                val policy = WipePolicy(context)
+                val ok = if (enabled) policy.setDefault() else policy.disable()
+                if (!ok) {
+                    withContext(Dispatchers.Main) { failedPasswordWipe.value = !enabled }
+                    SentinelFailureReporter.report("Failed-password wipe policy could not be updated")
+                } else {
+                    AuditLog(context).append(
+                        "FAILED_PASSWORD_WIPE_POLICY",
+                        if (enabled) "Enabled Android failed-password wipe threshold" else "Disabled Android failed-password wipe threshold"
+                    )
+                }
             }
         },
         onSmsTriggerKeywordChanged = { keyword ->

@@ -25,7 +25,6 @@ final class RebootGuard {
     }
 
     boolean isIntentionalShutdownPending() {
-        prefs.edit().putBoolean(KEY_INITIALIZED, true).apply();
         return prefs.getBoolean(KEY_EXPECTED, false);
     }
 
