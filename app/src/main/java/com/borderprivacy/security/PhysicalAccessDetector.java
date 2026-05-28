@@ -14,7 +14,6 @@ import java.util.Set;
 
 final class PhysicalAccessDetector {
     private final Context context;
-    private final RootShell rootShell = new RootShell();
     private final AuditLog auditLog;
 
     PhysicalAccessDetector(Context context) {
@@ -48,7 +47,7 @@ final class PhysicalAccessDetector {
             if (old != null) {
                 for (int i = 0; i < old.length(); i++) oldPackages.add(old.getJSONObject(i).optString("name"));
             }
-            String list = rootShell.run("pm list packages").stdout;
+            String list = RootCommandExecutor.run(context, "physical access package inventory", "pm list packages").stdout;
             for (String line : list.split("\\R")) {
                 if (!line.startsWith("package:")) continue;
                 String pkg = line.substring("package:".length());
@@ -99,7 +98,7 @@ final class PhysicalAccessDetector {
     }
 
     private void checkAdbKeys(TapDetectionResult result) {
-        String keys = rootShell.run("[ -s /data/misc/adb/adb_keys ] && cat /data/misc/adb/adb_keys || true").stdout;
+        String keys = RootCommandExecutor.run(context, "physical access adb keys", "[ -s /data/misc/adb/adb_keys ] && cat /data/misc/adb/adb_keys || true").stdout;
         if (!keys.trim().isEmpty()) {
             result.add(new TapFinding(TapFinding.Severity.HIGH, "Trusted computer key found in ADB",
                     "A computer is saved as trusted for USB debugging. If you did not approve it, a computer may have accessed your phone.",

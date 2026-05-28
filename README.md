@@ -1,169 +1,106 @@
-﻿# SentinelPrivacy
+# SentinelPrivacy
 
-**Hardware-level Android security for high-risk individuals.**
+Current release: **1.0.9**
 
-SentinelPrivacy is an open-source, rooted Android application that hardens a device against physical seizure, forensic extraction, and coerced access. Every control is implemented at the lowest accessible layer — root shell, Device Policy Manager, or system broadcast — with no middleware, no cloud dependency, and no telemetry.
+SentinelPrivacy is an open-source Android security app for a rooted phone. It is built for people who want local, inspectable defensive controls for physical access, coerced access, USB exposure, suspicious reboots, and emergency response.
 
----
+It does not make a phone impossible to break. It raises the cost and effort of some attacks. Root gives the app deeper control, and root also widens what an attacker can do if they compromise the device.
 
-## Why open source?
+## What's new in 1.0.9
 
-Security software that you cannot inspect is not security software — it is a promise. Publishing this code means you can verify every claim made about it. You can confirm what data is collected (none), what network calls are made (none), and exactly what happens when you press each button. If you find something wrong, you can say so publicly.
+- Clearing a duress PIN now also clears the hidden "duress is active" state and marker files.
+- A confirmed **Safe Shutdown** action lets the owner power off intentionally without triggering the unexpected-shutdown vault seal.
+- Force BFU Wipe requires typing `WIPE` before the Device Owner wipe call can run.
+- Release builds no longer emit SMS command timing or match breadcrumbs to system logcat.
+- An unused report-to-sender SMS path was removed.
+- A stale duplicate source tree was removed from the release process.
+- The SMS receiver now guards against a missing `PowerManager` before taking a wake lock.
 
----
+See [docs/RELEASE_NOTES_1.0.9.md](docs/RELEASE_NOTES_1.0.9.md) for the longer explanation.
 
-## What it does
+## For everyday users
 
-### Emergency Response
-| Feature | How |
-|---------|-----|
-| **Dual-Stage Red Button** | Single tap: biometric killswitch + full sensor blackout. Long press: activates lockdown then BFU reboot |
-| **Volume Button Duress** | Hold both volume buttons simultaneously for 3 seconds — triggers lockdown silently from any screen |
-| **Quick Settings Tile** | "Privacy" tile in the notification shade; accessible from the lock screen; one tap switches to decoy user |
-| **Duress PIN** | A separate PIN at the app unlock screen that appears to work normally but silently switches Android to the decoy user profile |
+SentinelPrivacy is meant to help when a phone may be searched, taken, rebooted, plugged into another machine, or accessed under pressure.
 
-### Physical Security
-| Feature | How |
-|---------|-----|
-| **Zero-Trust USB Kill** | Three-layer block on cable connect: `setprop sys.usb.config none` (volatile) + persistent + `svc usb setFunctions none` |
-| **Dead-Man Faraday Defense** | `AlarmManager.setExactAndAllowWhileIdle` watchdog triggers full lockdown if network goes dark for 5 minutes |
-| **Airplane Snap-Back** | Reverses airplane mode in real time via root shell + `DevicePolicyManager.DISALLOW_AIRPLANE_MODE` during lockdown |
-| **Shutdown Vault Seal** | On unexpected shutdown (`ACTION_SHUTDOWN`), destroys Keystore keys via `goAsync()` so encrypted storage has no accessible keys |
+It can:
 
-### Coercion & Decoy
-| Feature | How |
-|---------|-----|
-| **Decoy User Profile** | Isolated Android user seeded with lived-in content; `UserSwitcherHardener` prevents switching back without real PIN |
-| **Sensor Lockdown** | `DevicePolicyManager` restrictions disable microphone, camera, and motion sensors independently |
+- Keep USB data disabled in high-risk states so the phone charges but does not expose a data session where supported by the device and ROM.
+- Let you configure a duress PIN that switches to a decoy Android user instead of revealing the real profile.
+- Send emergency SMS telemetry to a configured reporting number when the SMS command feature is configured and enabled.
+- Detect unexpected reboots and shutdowns and respond with defensive hardening.
+- Use Device Owner privileges for stronger restrictions and wipe behavior when the owner has explicitly enrolled the app that way.
 
-### Data Protection
-| Feature | How |
-|---------|-----|
-| **Encrypted Vault** | AES-256-GCM with StrongBox/TEE-backed keys; biometric-protected Class A file encryption |
-| **Encrypted Notes** | AES-256-GCM notes stored in `getFilesDir()`; never written in plaintext |
-| **Clipboard Guard** | Monitors clipboard changes; auto-clears after 60 seconds; logs all clipboard events to audit log |
-| **Metadata Scrubber** | Strips GPS, timestamp, device model, and 14 other EXIF fields from photos before sharing |
-| **Location Kill Switch** | Revokes location access for all apps in a single root operation; toggle from the main screen |
+It asks you to do real setup work:
 
-### Hardening & Anti-Tamper
-| Feature | How |
-|---------|-----|
-| **App Immortality** | `setUninstallBlocked` always on; `DISALLOW_SAFE_BOOT` + `DISALLOW_FACTORY_RESET` during lockdown |
-| **Forensic Hardening** | `allowBackup=false`, `BROADCAST_SMS` permission guard on SMS receiver, minimal manifest permissions |
-| **APK Tamper Detection** | SHA-256 hashes the live APK and Magisk module, verifies signing certificate; alerts on mismatch |
-| **Developer Options Hardening** | Disables ADB, revokes ADB keys, locks developer options via root on demand |
-| **Auto-Wipe Self-Destruct** | `DevicePolicyManager.setMaximumFailedPasswordsForWipe(5)` — system-enforced wipe, not app-enforced |
-| **Unexpected Reboot Alert** | Detects reboots not initiated by the app; high-priority notification with reboot count on next unlock |
-| **Direct Boot SMS Trigger** | PBKDF2-SHA256 keyword in Device Protected Storage; receives GPS + audit log via SMS before first unlock |
+- Use a rooted device that you understand and maintain.
+- Grant root access to the app.
+- Set the app as Device Owner if you want Device Policy Manager controls.
+- Configure duress PIN, SMS reporting number, and any watchdogs you want to rely on.
+- Test your exact device before relying on it.
 
-### Forensics & Audit
-| Feature | How |
-|---------|-----|
-| **Signed Device Baseline** | Cryptographically signs a full device snapshot (USB state, ADB, packages, signing cert); detects tampering on compare |
-| **Privacy Posture Score** | 0–100 score across 15+ factors: bootloader state, key security level, ADB, accounts, BFU state, sensors |
-| **Custody Report** | Signed export of posture score + baseline diff + tamper report; written to `getFilesDir()` |
-| **Surveillance Scan** | Detects network taps, rogue WiFi, physical access indicators, and known spyware package signatures |
-| **Travel Profile** | Suspends selected apps, disables ADB, kills USB data, and hardens notifications in one operation |
-| **Continuous Audit Log** | Rotating on-device log of every security action; readable from the main screen; never leaves the device |
+## For developers
 
-### Exit
-| Feature | How |
-|---------|-----|
-| **Secure Decommission** | Clears all DPM restrictions → releases uninstall block → relinquishes Device Owner → root `pm uninstall`; requires typing `DECOMMISSION` to confirm |
+The app is `com.borderprivacy.security`, built with Kotlin, Java, Jetpack Compose, Android Keystore, Device Policy Manager, libsu, and Magisk-side scripts.
 
----
+Important implementation areas:
+
+- BFU USB defense: `BootDefenseManager.kt`, `ShutdownReceiver.java`, `BootReceiver.java`, `magisk_module/udc_bfu_lockdown.sh`
+- Duress and decoy profile: `DuressPinManager.java`, `DecoyProfileManager.kt`, `DecoyUserSeeder.java`
+- SMS emergency command path: `SmsCommandReceiver.java`, `VaultSettingsScreen.kt`
+- Root command routing: `RootCommandExecutor.kt`, `ReceiverRootCommands.kt`
+- Lockdown orchestration: `orchestration/LockdownOrchestrator.kt`, `LockdownManager.java`
+- Device posture and tamper checks: `DevicePostureReporter.kt`, `TamperDetector.kt`, `BaselineCustodyManager.kt`
+- UI: `MainActivity.kt`, `SentinelNavHost.kt`, `TacticalScreen.kt`, `VaultSettingsScreen.kt`, `ui/components/SentinelComponents.kt`
+
+The duress PIN and SMS keyword are stored in a way that makes offline guessing harder than storing raw text. The code uses Android Keystore-backed encryption and signing where the platform makes that available, with fallback behavior documented in source.
 
 ## Requirements
 
-- Android 9+ (API 28+)
-- Rooted device (Magisk recommended)
-- Device Owner status (set via ADB):
+- Android 9 or later.
+- Root. The release was tested with Magisk on a OnePlus 12R.
+- Device Owner enrollment for Device Policy Manager features.
+- A SIM and SMS permissions for SMS command features.
+- Magisk module deployment for the deeper boot and USB persistence scripts.
+
+Device Owner enrollment example:
 
 ```bash
 adb shell dpm set-device-owner com.borderprivacy.security/.BorderDeviceAdminReceiver
 ```
 
----
+## Building
 
-## Installation
-
-### Standard (ADB sideload)
+This repository does not include a Gradle wrapper. Use Android Studio or a local Gradle install compatible with the Android Gradle Plugin version in the project.
 
 ```bash
-adb install SentinelPrivacy-v1.0.8.apk
-adb shell dpm set-device-owner com.borderprivacy.security/.BorderDeviceAdminReceiver
+gradle testDebugUnitTest
+gradle assembleRelease
 ```
 
-### Magisk module (priv-app)
+Use your own local release signing setup. Do not commit signing files, keystores, private keys, or built APKs.
 
-Flash the Magisk zip from the `magisk_module/` directory. Installs SentinelPrivacy as a privileged system app, which survives factory reset on some devices.
+## Limitations and threat model
 
----
+This is built for and tested on a **rooted OnePlus 12R running the latest OS version available at release**. It is not guaranteed to behave the same on other devices, other ROMs, or other Android versions. Behavior on locked-bootloader or non-rooted phones is out of scope.
 
-## Permissions
+Rooting the phone is a security tradeoff. It enables defenses that normal apps cannot perform, but it also creates a larger attack surface if another app or person gains privileged access.
 
-Every permission in the manifest is required for a specific feature. There are no analytics, advertising, or data-collection permissions.
+This software raises the cost and effort of compromise. It does not make the phone impossible to break. Someone with enough time, physical access, resources, a forensic lab, or a coerced unlock can still defeat protections.
 
-| Permission | Required for |
-|------------|--------------|
-| `RECEIVE_SMS` / `SEND_SMS` / `READ_SMS` | Remote SMS command trigger |
-| `ACCESS_FINE_LOCATION` / `ACCESS_BACKGROUND_LOCATION` | GPS coordinates in SMS response |
-| `WAKE_LOCK` | Keeps SMS receiver alive during Doze |
-| `FOREGROUND_SERVICE` | Audit monitor persistent service |
-| `RECEIVE_BOOT_COMPLETED` | Restore lockdown state after reboot |
-| `SCHEDULE_EXACT_ALARM` | Doze-resistant dead-man switch watchdog |
+Some protections do nothing until configured. If the duress PIN is not set, it cannot protect you. If Device Owner is not granted, Device Owner controls cannot run. If SMS reporting is not configured and enabled, the SMS command path will not help.
 
----
+This software is provided as-is, without warranty. People relying on it in genuinely dangerous situations should not treat it as a guarantee of safety.
 
-## Trust model
+## Testing statement
 
-**No server.** All state lives in `SharedPreferences` and `getFilesDir()` on-device. The app never opens a socket.
+Version 1.0.9 was built from clean source, installed, and smoke-tested on a real OnePlus 12R running the latest available OS version at release time. The app launched without an immediate crash, the installed version was confirmed, and root access was confirmed.
 
-**No backup surface.** `allowBackup=false` means `adb backup`, Google cloud backup, and third-party backup tools cannot extract app data.
-
-**No spoofing vector.** `SmsCommandReceiver` requires `android.permission.BROADCAST_SMS`, held exclusively by the system telephony stack. No third-party app can fake an SMS trigger.
-
-**Reversible.** The decommission flow (Settings → Decommission Sentinel) restores all default state — USB re-enabled, restrictions cleared, Device Owner relinquished, app removed — in a single authenticated sequence.
-
-**Auditable.** Every security action is written to an on-device rotating audit log accessible from the main screen.
-
----
-
-## Verifying the build
-
-```bash
-# Check package name and version
-adb shell dumpsys package com.borderprivacy.security | grep -E "versionName|versionCode"
-
-# Verify APK signature
-apksigner verify --print-certs SentinelPrivacy-v1.0.8.apk
-```
-
----
-
-## Building from source
-
-```bash
-git clone https://github.com/SentinelPrivacy/sentinel-android
-cd sentinel-android
-./gradlew assembleRelease
-```
-
-A `release-signing.properties` file pointing to your own keystore is required for a signed build.
-
----
+That is one device and OS combination. It has not been broadly tested across other hardware.
 
 ## License
 
-MIT — see `LICENSE`.
+MIT. See [LICENSE](LICENSE).
 
----
+## Security reports
 
-## Reporting issues
-
-Open a GitHub issue. For security disclosures, use the private security advisory channel on GitHub.
-- Hardware keys: Android Keystore requests StrongBox-backed keys first and falls back to TEE-backed keys when StrongBox is unavailable.
-- Class A protected files: signed baselines and custody reports are encrypted with a per-use-authentication Android Keystore key.
-- Instant USB lock: when the audit monitor is running, screen-off immediately disables USB data functions and ADB when enabled.
-- BFU/AFU awareness: posture reports show whether the device has been unlocked since boot and recommend rebooting for maximum file-encryption protection.
-- Screen privacy
+Please use GitHub's private vulnerability reporting tools when available, or open an issue for non-sensitive bugs.

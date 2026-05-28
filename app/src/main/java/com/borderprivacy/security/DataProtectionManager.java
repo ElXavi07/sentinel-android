@@ -13,7 +13,7 @@ import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-final class DataProtectionManager {
+public final class DataProtectionManager {
     private static final String ALG = "AES/GCM/NoPadding";
     private final CryptoStore cryptoStore;
 

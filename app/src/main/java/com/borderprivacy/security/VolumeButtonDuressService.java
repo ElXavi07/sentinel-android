@@ -15,6 +15,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.view.KeyEvent;
+import com.borderprivacy.security.orchestration.LockdownOrchestrator;
 
 /**
  * Foreground service that monitors volume button presses.
@@ -31,6 +32,7 @@ import android.view.KeyEvent;
  * Enabled via pref: "volume_duress_enabled" in "border_privacy".
  */
 public final class VolumeButtonDuressService extends Service {
+    public static final String ACTION_MOCK_VOLUME_CADENCE = "com.borderprivacy.security.action.MOCK_VOLUME_CADENCE";
 
     // Hidden AudioManager constants — not in public SDK, use string literals
     private static final String VOLUME_CHANGED_ACTION           = "android.media.VOLUME_CHANGED_ACTION";
@@ -98,6 +100,9 @@ public final class VolumeButtonDuressService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_MOCK_VOLUME_CADENCE.equals(intent.getAction())) {
+            simulateVolumeCadence();
+        }
         return START_STICKY;
     }
 
@@ -137,9 +142,25 @@ public final class VolumeButtonDuressService extends Service {
 
     private void triggerDuress() {
         auditLog.append("volume_duress_triggered", "Both volume buttons held 3s — lockdown activated");
-        new Thread(() -> new LockdownManager(this).activate()).start();
+        if (RootCommandExecutor.isDryRunActive) {
+            auditLog.append("diagnostic_volume_cadence", "Dry-run volume cadence reached trigger threshold; lockdown bypassed");
+            android.util.Log.i("SentinelDiagnostics", "Mock volume cadence reached trigger threshold");
+            return;
+        }
+        new Thread(() -> new LockdownOrchestrator(
+                getApplicationContext(),
+                com.borderprivacy.security.audit.AuditLog.Companion.getInstance(getApplicationContext())
+        ).executeAbsoluteLockdownBlocking()).start();
         // Reset after short delay so it can be triggered again
         handler.postDelayed(() -> triggered = false, 10_000L);
+    }
+
+    private void simulateVolumeCadence() {
+        long now = System.currentTimeMillis();
+        volUpPressedMs = now - HOLD_THRESHOLD_MS - 50L;
+        volDownPressedMs = now - HOLD_THRESHOLD_MS;
+        auditLog.append("diagnostic_volume_cadence", "Mock volume cadence injected");
+        checkHold();
     }
 
     private Notification buildNotification() {
@@ -152,4 +173,11 @@ public final class VolumeButtonDuressService extends Service {
         Notification.Builder builder = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-       
+        return builder
+                .setSmallIcon(android.R.drawable.ic_lock_silent_mode)
+                .setContentTitle("Privacy")
+                .setContentText("Active")
+                .setPriority(Notification.PRIORITY_MIN)
+                .build();
+    }
+}

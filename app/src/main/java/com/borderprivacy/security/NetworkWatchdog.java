@@ -33,6 +33,7 @@ final class NetworkWatchdog {
     private static final long COUNTDOWN_MS    = 5 * 60 * 1000L; // 5 minutes
     private static final int  ALARM_REQUEST   = 7741;
     private static final String TAG           = "NetWatchdog";
+    private static NetworkWatchdog persistentInstance;
 
     private final Context context;
     private final ConnectivityManager cm;
@@ -43,6 +44,22 @@ final class NetworkWatchdog {
     NetworkWatchdog(Context context) {
         this.context = context.getApplicationContext();
         this.cm = (ConnectivityManager) this.context.getSystemService(Context.CONNECTIVITY_SERVICE);
+    }
+
+    static synchronized void startPersistent(Context context) {
+        if (persistentInstance == null) {
+            persistentInstance = new NetworkWatchdog(context.getApplicationContext());
+        }
+        persistentInstance.start();
+    }
+
+    static synchronized void stopPersistent(Context context) {
+        if (persistentInstance != null) {
+            persistentInstance.stop();
+            persistentInstance = null;
+        } else {
+            new NetworkWatchdog(context.getApplicationContext()).cancelAlarm();
+        }
     }
 
     /** Start monitoring. No-op if already running. */
@@ -94,4 +111,25 @@ final class NetworkWatchdog {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
             android.util.Log.w(TAG, "canScheduleExactAlarms() = false; falling back to inexact.");
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
-                    System.currentTimeMillis() + COUNTDOWN_MS
+                    System.currentTimeMillis() + COUNTDOWN_MS, buildPendingIntent());
+            return;
+        }
+
+        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
+                System.currentTimeMillis() + COUNTDOWN_MS, buildPendingIntent());
+    }
+
+    private void cancelAlarm() {
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        am.cancel(buildPendingIntent());
+    }
+
+    private PendingIntent buildPendingIntent() {
+        Intent i = new Intent(ACTION_LOCKDOWN_ALARM)
+                .setPackage(context.getPackageName());
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        return PendingIntent.getBroadcast(context, ALARM_REQUEST, i, flags);
+    }
+}

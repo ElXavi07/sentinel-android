@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Privileged permission allowlist for Sentinel Privacy.
+    Required on Android 9+ (API 28+) for any app installed under
+    /system/priv-app that declares permissions with protectionLevel
+    "privileged" or "signatureOrPrivileged".
+
+    Without this file the system logs:
+      "Privileged permissions not in privapp-permissions"
+    and silently denies those permissions at runtime.
+-->
+<permissions>
+    <privapp-permissions package="com.borderprivacy.security">
+        <!-- READ_APN_SETTINGS is protectionLevel="signature|privileged" -->
+        <permission name="android.permission.READ_APN_SETTINGS" />
+    </privapp-permissions>
+</permissions>

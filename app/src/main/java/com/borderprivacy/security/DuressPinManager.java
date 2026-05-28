@@ -8,6 +8,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileWriter;
+import java.util.Arrays;
 import java.security.SecureRandom;
 import java.security.spec.KeySpec;
 
@@ -27,6 +28,11 @@ import javax.crypto.spec.SecretKeySpec;
  * Storage: the duress PIN is hashed with PBKDF2-SHA256 (same KDF as real
  * password) and stored separately in its own SharedPreferences file so it
  * cannot be compared to the real gate hash.
+ *
+ * Canonical note: this legacy Java manager is still the authoritative path for
+ * unlock-screen duress PIN verification and boot-persistent duress markers.
+ * DecoyProfileManager is the newer coroutine/root orchestration helper and must
+ * keep using the same marker files and preference keys until the two are merged.
  */
 final class DuressPinManager {
     private static final String PREFS             = "duress_pin_gate";
@@ -44,7 +50,6 @@ final class DuressPinManager {
     private static final String UID_FILE     = "decoy_uid";       // contains the decoy user ID
 
     private final SharedPreferences prefs;
-    private final RootShell         root = new RootShell();
     private final AuditLog          auditLog;
     private final Context           context;
 
@@ -63,14 +68,27 @@ final class DuressPinManager {
     void configure(char[] pin) throws Exception {
         byte[] salt = randomBytes(32);
         byte[] iv   = randomBytes(12);
-        SecretKeySpec key = deriveKey(pin, salt);
-        byte[] encrypted  = encrypt(key, iv, CHECK_TEXT.getBytes("UTF-8"));
-        prefs.edit()
-                .putString(KEY_SALT,  b64(salt))
-                .putString(KEY_IV,    b64(iv))
-                .putString(KEY_CHECK, b64(encrypted))
-                .apply();
-        auditLog.append("DURESS_PIN", "Duress PIN configured");
+        SecretKeySpec key = null;
+        byte[] encrypted = null;
+        byte[] checkBytes = null;
+        try {
+            key = deriveKey(pin, salt);
+            checkBytes = CHECK_TEXT.getBytes("UTF-8");
+            encrypted = encrypt(key, iv, checkBytes);
+            prefs.edit()
+                    .putString(KEY_SALT,  b64(salt))
+                    .putString(KEY_IV,    b64(iv))
+                    .putString(KEY_CHECK, b64(encrypted))
+                    .apply();
+            auditLog.append("DURESS_PIN", "Duress PIN configured");
+        } finally {
+            Arrays.fill(pin, '\0');
+            Arrays.fill(salt, (byte) 0);
+            Arrays.fill(iv, (byte) 0);
+            if (checkBytes != null) Arrays.fill(checkBytes, (byte) 0);
+            if (encrypted != null) Arrays.fill(encrypted, (byte) 0);
+            if (key != null && key.getEncoded() != null) Arrays.fill(key.getEncoded(), (byte) 0);
+        }
     }
 
     /** Remove duress PIN. */
@@ -79,21 +97,35 @@ final class DuressPinManager {
                 .remove(KEY_SALT).remove(KEY_IV).remove(KEY_CHECK)
                 .remove(KEY_DECOY_USER_ID)
                 .apply();
+        clearDuressActive();
         auditLog.append("DURESS_PIN", "Duress PIN cleared");
     }
 
     /** Returns true if the supplied input matches the duress PIN. */
     boolean isDuress(char[] input) {
         if (!isConfigured()) return false;
+        byte[] salt = null;
+        byte[] iv = null;
+        byte[] encrypted = null;
+        byte[] decrypted = null;
+        SecretKeySpec key = null;
         try {
-            byte[] salt      = raw(prefs.getString(KEY_SALT, ""));
-            byte[] iv        = raw(prefs.getString(KEY_IV, ""));
-            byte[] encrypted = raw(prefs.getString(KEY_CHECK, ""));
-            SecretKeySpec key = deriveKey(input, salt);
-            String plaintext  = new String(decrypt(key, iv, encrypted), "UTF-8");
+            salt      = raw(prefs.getString(KEY_SALT, ""));
+            iv        = raw(prefs.getString(KEY_IV, ""));
+            encrypted = raw(prefs.getString(KEY_CHECK, ""));
+            key = deriveKey(input, salt);
+            decrypted = decrypt(key, iv, encrypted);
+            String plaintext  = new String(decrypted, "UTF-8");
             return CHECK_TEXT.equals(plaintext);
         } catch (Exception ignored) {
             return false;
+        } finally {
+            Arrays.fill(input, '\0');
+            if (salt != null) Arrays.fill(salt, (byte) 0);
+            if (iv != null) Arrays.fill(iv, (byte) 0);
+            if (encrypted != null) Arrays.fill(encrypted, (byte) 0);
+            if (decrypted != null) Arrays.fill(decrypted, (byte) 0);
+            if (key != null && key.getEncoded() != null) Arrays.fill(key.getEncoded(), (byte) 0);
         }
     }
 
@@ -118,14 +150,14 @@ final class DuressPinManager {
                 writeDuressActive(userId);
                 try { new UserSwitcherHardener(context).hide(); } catch (Exception ignored) {}
 
-                RootShell.Result startResult = root.run("am start-user " + userId);
+                RootCommandResult startResult = RootCommandExecutor.run(context, "duress start decoy user", "am start-user " + userId);
                 if (!startResult.ok()) {
                     auditLog.append("DURESS_ERROR", "am start-user " + userId + " failed (" + startResult.stderr + ") — triggering fallback");
                     fallbackLockdown(context);
                     return;
                 }
 
-                RootShell.Result switchResult = root.run("am switch-user " + userId);
+                RootCommandResult switchResult = RootCommandExecutor.run(context, "duress switch decoy user", "am switch-user " + userId);
                 if (!switchResult.ok()) {
                     auditLog.append("DURESS_ERROR", "am switch-user " + userId + " failed (" + switchResult.stderr + ") — triggering fallback");
                     fallbackLockdown(context);
@@ -185,12 +217,12 @@ final class DuressPinManager {
         }
         // Create a PERSISTENT (non-ephemeral) decoy user so it survives reboots.
         // Name "User" — generic, indistinguishable from a normal secondary account.
-        RootShell.Result create = root.run("pm create-user 'User'");
+        RootCommandResult create = RootCommandExecutor.run(context, "duress create decoy user", "pm create-user 'User'");
         int id = parseCreatedUserId(create.stdout);
         if (id > 0) {
             prefs.edit().putInt(KEY_DECOY_USER_ID, id).apply();
             // Start user so Android initialises its data partition
-            root.run("am start-user " + id);
+            RootCommandExecutor.run(context, "duress initialize decoy user", "am start-user " + id);
             // Seed the profile so it looks lived-in (runs in background, best-effort)
             new Thread(() -> {
                 try { Thread.sleep(4000); } catch (InterruptedException ignored) {}
@@ -200,8 +232,17 @@ final class DuressPinManager {
         return id;
     }
 
+    /**
+     * Pre-creates the decoy user so it exists and is seeded before any duress event.
+     * Safe to call at registration time; idempotent if the user already exists.
+     * Returns the user ID, or -1 on failure.
+     */
+    public int ensureDecoyUserExists() {
+        return getOrCreateDecoyUser();
+    }
+
     private boolean userExists(int userId) {
-        String users = root.run("pm list users").stdout;
+        String users = RootCommandExecutor.run(context, "duress list users", "pm list users").stdout;
         return users.contains("UserInfo{" + userId + ":");
     }
 
@@ -219,7 +260,7 @@ final class DuressPinManager {
         // If decoy user fails: destroy keys and lock screen — attacker sees locked phone
         auditLog.append("DURESS_FALLBACK", "Could not switch user — destroying keys and locking");
         new KeyDestroyer().destroyAll();
-        new RootShell().batch(new String[]{
+        RootCommandExecutor.batch(context, "duress fallback lockdown", new String[]{
                 "settings put global adb_enabled 0",
                 "svc usb setFunctions none",
                 "echo '' > /data/misc/adb/adb_keys",
@@ -234,7 +275,11 @@ final class DuressPinManager {
         byte[] keyBytes = SecretKeyFactory
                 .getInstance("PBKDF2WithHmacSHA256")
                 .generateSecret(spec).getEncoded();
-        return new SecretKeySpec(keyBytes, "AES");
+        try {
+            return new SecretKeySpec(keyBytes, "AES");
+        } finally {
+            Arrays.fill(keyBytes, (byte) 0);
+        }
     }
 
     private byte[] encrypt(SecretKeySpec key, byte[] iv, byte[] plain) throws Exception {
@@ -263,4 +308,3 @@ final class DuressPinManager {
     private static String b64(byte[] v) { return Base64.encodeToString(v, Base64.NO_WRAP); }
     private static byte[] raw(String v)  { return Base64.decode(v, Base64.NO_WRAP); }
 }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        

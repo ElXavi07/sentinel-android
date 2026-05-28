@@ -15,13 +15,22 @@ public final class LockdownAlarmReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (!NetworkWatchdog.ACTION_LOCKDOWN_ALARM.equals(intent.getAction())) return;
+        if (intent == null || !NetworkWatchdog.ACTION_LOCKDOWN_ALARM.equals(intent.getAction())) {
+            return;
+        }
+        if (!context.getApplicationContext()
+                .getSharedPreferences(AuditMonitorService.PREFS, Context.MODE_PRIVATE)
+                .getBoolean("watchdog_receiver_enabled", true)) {
+            new AuditLog(context).append("network_watchdog",
+                    "Network absent alarm ignored because watchdog receiver is disabled.");
+            return;
+        }
 
-        android.util.Log.w("LockdownAlarm", "Dead-man alarm fired — triggering lockdown.");
+        android.util.Log.w("LockdownAlarm", "Dead-man alarm fired; triggering lockdown.");
         new AuditLog(context).append("network_watchdog",
                 "Network absent for 5 min; dead-man alarm fired; lockdown triggered.");
 
-        // LockdownManager runs root shell commands — must be off the main thread.
+        // LockdownManager runs root shell commands; keep it off the receiver main thread.
         new Thread(() -> new LockdownManager(context.getApplicationContext()).activate())
                 .start();
     }

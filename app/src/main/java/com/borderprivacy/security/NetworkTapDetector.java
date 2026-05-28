@@ -20,7 +20,6 @@ import java.util.Set;
 
 final class NetworkTapDetector {
     private final Context context;
-    private final RootShell rootShell = new RootShell();
     private final SharedPreferences prefs;
 
     NetworkTapDetector(Context context) {
@@ -132,7 +131,7 @@ final class NetworkTapDetector {
 
     private void checkDns(TapDetectionResult result) {
         Set<String> safe = new HashSet<>(Arrays.asList("8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "9.9.9.9", "208.67.222.222", "208.67.220.220"));
-        String dnsProps = rootShell.run("printf '%s\\n%s\\n' \"$(getprop net.dns1)\" \"$(getprop net.dns2)\"").stdout;
+        String dnsProps = RootCommandExecutor.run(context, "network DNS properties", "printf '%s\\n%s\\n' \"$(getprop net.dns1)\" \"$(getprop net.dns2)\"").stdout;
         String[] values = dnsProps.split("\\R", -1);
         String[] props = {"net.dns1", "net.dns2"};
         for (int i = 0; i < props.length; i++) {

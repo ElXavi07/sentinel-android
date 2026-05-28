@@ -26,6 +26,9 @@ release-signing.properties
 *.keystore
 *.p12
 *.pem
+anr_privacylock.txt
+buyer_packages/
+seller_ledger/
 
 # OS
 Thumbs.db

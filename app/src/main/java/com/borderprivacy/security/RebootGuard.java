@@ -19,8 +19,14 @@ final class RebootGuard {
     void markIntentional() {
         prefs.edit()
                 .putBoolean(KEY_EXPECTED, true)
+                .putBoolean(KEY_INITIALIZED, true)
                 .putLong(KEY_REBOOT_TIME, System.currentTimeMillis())
                 .apply();
+    }
+
+    boolean isIntentionalShutdownPending() {
+        prefs.edit().putBoolean(KEY_INITIALIZED, true).apply();
+        return prefs.getBoolean(KEY_EXPECTED, false);
     }
 
     boolean wasUnexpected() {

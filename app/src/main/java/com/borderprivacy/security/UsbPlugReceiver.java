@@ -49,7 +49,7 @@ public final class UsbPlugReceiver extends BroadcastReceiver {
         new AuditLog(context).append("usb_zero_trust",
                 "Cable connected while device locked — killing USB data.");
 
-        new Thread(() -> new RootShell().batch(new String[]{
+        new Thread(() -> ReceiverRootCommands.batch(context, "usb zero trust", new String[]{
                 "setprop sys.usb.config none",
                 "setprop persist.sys.usb.config none",
                 "svc usb setFunctions none"

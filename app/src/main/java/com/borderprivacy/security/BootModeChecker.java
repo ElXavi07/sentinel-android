@@ -19,17 +19,11 @@ final class BootModeChecker {
         UNKNOWN
     }
 
-    private final RootShell root = new RootShell();
-
     BootMode detect() {
         try {
-            String cmdline = root.run("cat /proc/cmdline").stdout;
-            if (cmdline == null || cmdline.isEmpty()) {
-                // Try a direct read as fallback
-                cmdline = new String(
-                    java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("/proc/cmdline")),
-                    java.nio.charset.StandardCharsets.UTF_8);
-            }
+            String cmdline = new String(
+                java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("/proc/cmdline")),
+                java.nio.charset.StandardCharsets.UTF_8);
             return classify(cmdline);
         } catch (Exception e) {
             return BootMode.UNKNOWN;

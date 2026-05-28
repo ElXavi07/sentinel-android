@@ -17,7 +17,6 @@ final class BootloaderStatusChecker {
     private static final long CACHE_MS = 30_000L;
 
     private final Context context;
-    private final RootShell rootShell = new RootShell();
 
     BootloaderStatusChecker(Context context) {
         this.context = context.getApplicationContext();
@@ -86,7 +85,7 @@ final class BootloaderStatusChecker {
     }
 
     private BootloaderState readState() {
-        String props = rootShell.run("printf '%s\\n%s\\n' \"$(getprop ro.boot.verifiedbootstate)\" \"$(getprop ro.boot.flash.locked)\"").stdout;
+        String props = RootCommandExecutor.run(context, "bootloader state properties", "printf '%s\\n%s\\n' \"$(getprop ro.boot.verifiedbootstate)\" \"$(getprop ro.boot.flash.locked)\"").stdout;
         String[] lines = props.split("\\R", -1);
         String verified = lines.length > 0 ? lines[0].trim().toLowerCase(java.util.Locale.US) : "";
         if ("green".equals(verified)) {

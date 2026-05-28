@@ -19,7 +19,7 @@ import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
 
-final class CryptoStore {
+public final class CryptoStore {
     enum KeySecurityLevel {
         STRONGBOX,
         TEE,

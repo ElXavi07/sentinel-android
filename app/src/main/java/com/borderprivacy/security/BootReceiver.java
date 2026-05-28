@@ -32,9 +32,24 @@ public final class BootReceiver extends BroadcastReceiver {
         new BootStateTracker(app).recordBoot();
         AuditLog auditLog = new AuditLog(app);
         SharedPreferences prefs = app.getSharedPreferences(AuditMonitorService.PREFS, Context.MODE_PRIVATE);
-        RootShell root = new RootShell();
         if (prefs.getBoolean(AuditMonitorService.PREF_AUTO_BLOCK_USB_DATA, false)) {
-            root.batch(new String[]{"svc usb setFunctions none", "settings put global adb_enabled 0"});
+            ReceiverRootCommands.batch(app, "boot auto usb block", new String[]{"svc usb setFunctions none", "settings put global adb_enabled 0"});
+        }
+        if (prefs.getBoolean(FortressStateCoordinator.PREF_USB_SEAL, false)
+                || prefs.getBoolean(FortressStateCoordinator.PREF_NETWORK_LOCK, false)
+                || prefs.getBoolean(FortressStateCoordinator.PREF_SHUTDOWN_AUTH, false)) {
+            try {
+                new AdministrativeRestrictionManager(app).applyNetworkPersistenceRestrictions();
+                Intent policyObserver = new Intent(app, PolicyObserverService.class);
+                if (Build.VERSION.SDK_INT >= 26) {
+                    app.startForegroundService(policyObserver);
+                } else {
+                    app.startService(policyObserver);
+                }
+                auditLog.append("FORTRESS_RESTORE", "Fortress Mode hierarchy restored after boot");
+            } catch (Exception e) {
+                auditLog.append("FORTRESS_RESTORE_ERR", e.getMessage());
+            }
         }
         if (prefs.getBoolean(AuditMonitorService.PREF_LOCK_AIRPLANE_MODE, false)
                 || prefs.getBoolean(AuditMonitorService.PREF_FORCE_NETWORK_RADIOS_OFF, false)) {
@@ -49,20 +64,20 @@ public final class BootReceiver extends BroadcastReceiver {
                 commands.add("svc data disable");
                 commands.add("cmd phone data disable");
             }
-            root.batch(commands.toArray(new String[0]));
+            ReceiverRootCommands.batch(app, "boot radio restore", commands.toArray(new String[0]));
         }
         if (prefs.getBoolean(SensorLockManager.PREF_MIC, false)) {
             try {
                 new SensorLockManager(app).lockMicrophone();
             } catch (Exception ignored) {
-                root.run("settings put global microphone_mute_state 1");
+                ReceiverRootCommands.run(app, "boot microphone fallback", "settings put global microphone_mute_state 1");
             }
         }
         if (prefs.getBoolean(SensorLockManager.PREF_CAMERA, false)) {
             try {
                 new SensorLockManager(app).lockCamera();
             } catch (Exception ignored) {
-                root.run("settings put global camera_disabled 1");
+                ReceiverRootCommands.run(app, "boot camera fallback", "settings put global camera_disabled 1");
             }
         }
         if (prefs.getBoolean(SensorLockManager.PREF_MOTION, false)) {
@@ -81,7 +96,7 @@ public final class BootReceiver extends BroadcastReceiver {
                     commands.add("appops set '" + pkg.replace("'", "'\\''") + "' ACCESS_COARSE_LOCATION deny");
                 }
                 commands.add("settings put secure location_mode 0");
-                root.batch(commands.toArray(new String[0]));
+                ReceiverRootCommands.batch(app, "boot location restore", commands.toArray(new String[0]));
             } catch (Exception ignored) {
             }
         }
@@ -93,10 +108,45 @@ public final class BootReceiver extends BroadcastReceiver {
                 app.startService(service);
             }
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && prefs.getBoolean("baseband_downgrade_monitor_enabled", true)) {
+            Intent networkSecurityService = new Intent(app, NetworkSecurityMonitorService.class);
+            try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    app.startForegroundService(networkSecurityService);
+                } else {
+                    app.startService(networkSecurityService);
+                }
+                auditLog.append("NETWORK_SECURITY_MONITOR", "Baseband telephony watchdog started after boot");
+            } catch (Exception e) {
+                auditLog.append("NETWORK_SECURITY_MONITOR_ERR", e.getMessage());
+            }
+        }
+        if (prefs.getBoolean("kinetic_snatch_watchdog_enabled", true)) {
+            Intent kineticWatchdogService = new Intent(app, KineticWatchdogService.class);
+            try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    app.startForegroundService(kineticWatchdogService);
+                } else {
+                    app.startService(kineticWatchdogService);
+                }
+                auditLog.append("KINETIC_WATCHDOG", "Physical security monitor started after boot");
+            } catch (Exception e) {
+                auditLog.append("KINETIC_WATCHDOG_ERR", e.getMessage());
+            }
+        }
+        if (prefs.getBoolean("watchdog_receiver_enabled", true)) {
+            try {
+                NetworkWatchdog.startPersistent(app);
+                auditLog.append("NETWORK_WATCHDOG", "Dead-man network watchdog restored after boot");
+            } catch (Exception e) {
+                auditLog.append("NETWORK_WATCHDOG_ERR", e.getMessage());
+            }
+        }
         // Restore lockdown state: re-lock airplane mode OFF, keep radios ON, restart USB block
         if (prefs.getBoolean(LockdownManager.PREF_LOCKDOWN_ACTIVE, false)) {
             // Ensure WiFi + data are on (airplane mode locked OFF)
-            root.batch(new String[]{
+            ReceiverRootCommands.batch(app, "boot lockdown restore", new String[]{
                     "settings put global airplane_mode_on 0",
                     "cmd connectivity airplane-mode disable",
                     "am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false",
@@ -131,7 +181,7 @@ public final class BootReceiver extends BroadcastReceiver {
                     // Max lockdown: destroy keys, wipe ADB keys, lock everything
                     new KeyDestroyer().destroyAll();
                     try { new DeveloperOptionsHardener(app).harden(); } catch (Exception ignored) {}
-                    root.batch(new String[]{
+                    ReceiverRootCommands.batch(app, "boot mode max lockdown", new String[]{
                             "settings put global adb_enabled 0",
                             "svc usb setFunctions none",
                             "setprop persist.sys.usb.config none"
@@ -149,12 +199,18 @@ public final class BootReceiver extends BroadcastReceiver {
         RebootGuard rebootGuard = new RebootGuard(app);
         if (rebootGuard.wasUnexpected()) {
             auditLog.append("SECURITY", "Unexpected reboot detected - lockdown applied");
+            try {
+                new BootDefenseManager(app).armBfuUsbLock("unexpected reboot detected");
+            } catch (Exception e) {
+                auditLog.append("UNEXPECTED_REBOOT_BFU_ARM_ERR", e.getMessage());
+            }
             // Full hardening including ADB keys and developer options
             try { new DeveloperOptionsHardener(app).harden(); } catch (Exception ignored) {}
-            root.batch(new String[]{
+            ReceiverRootCommands.batch(app, "unexpected reboot hardening", new String[]{
                     "settings put global adb_enabled 0",
                     "svc usb setFunctions none",
                     "am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS",
+                    "setprop sys.usb.config none",
                     "setprop persist.sys.usb.config none"
             });
             rebootGuard.recordUnexpectedAndClear();
@@ -180,12 +236,11 @@ public final class BootReceiver extends BroadcastReceiver {
                     try { Thread.sleep(7000); } catch (InterruptedException ignored) {}
                     // Re-hide the switcher (settings reset on reboot)
                     try { new UserSwitcherHardener(app).hide(); } catch (Exception ignored) {}
-                    root.run("am start-user " + uid);
+                    ReceiverRootCommands.run(app, "duress reboot start decoy", "am start-user " + uid);
                     try { Thread.sleep(2000); } catch (InterruptedException ignored) {}
-                    root.run("am switch-user " + uid);
+                    ReceiverRootCommands.run(app, "duress reboot switch decoy", "am switch-user " + uid);
                 }).start();
             }
         }
     }
 }
-                                                                                                                                                                                                                                                                                                                        

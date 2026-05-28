@@ -16,7 +16,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 
-final class AuditLog {
+/**
+ * Legacy JSONL audit log used by older Java receivers and UI history screens.
+ * New Kotlin enforcement code should prefer com.borderprivacy.security.audit.AuditLog
+ * for structured feature/level logging unless it must interoperate with this
+ * JSON event stream.
+ */
+public final class AuditLog {
     /** Rotate the active log to .old.jsonl when it exceeds this size. */
     private static final long MAX_FILE_BYTES = 1024 * 1024L; // 1 MB
 
@@ -60,3 +66,59 @@ final class AuditLog {
             while (pos >= 0 && newlinePos.size() <= maxLines) {
                 int chunkSize = (int) Math.min(buf.length, pos + 1);
                 long chunkStart = pos - chunkSize + 1;
+                raf.seek(chunkStart);
+                raf.readFully(buf, 0, chunkSize);
+                for (int i = chunkSize - 1; i >= 0; i--) {
+                    if (buf[i] == '\n') {
+                        newlinePos.add(chunkStart + i);
+                        if (newlinePos.size() > maxLines) break;
+                    }
+                }
+                pos = chunkStart - 1;
+            }
+
+            // Read lines in chronological order.
+            // newlinePos.get(0) = fileSize (end); newlinePos.get(k) = position of k-th newline from end.
+            // Line k spans from newlinePos.get(k)+1 to newlinePos.get(k-1) (exclusive).
+            int lineCount = Math.min(maxLines, newlinePos.size() - 1);
+            for (int i = lineCount; i >= 1; i--) {
+                long lineStart = newlinePos.get(i) + 1;
+                long lineEnd   = newlinePos.get(i - 1);
+                int  lineLen   = (int) (lineEnd - lineStart);
+                if (lineLen <= 0) continue;
+                byte[] lineBytes = new byte[lineLen];
+                raf.seek(lineStart);
+                raf.readFully(lineBytes);
+                String line = new String(lineBytes, StandardCharsets.UTF_8).trim();
+                if (!line.isEmpty()) {
+                    try { events.put(new JSONObject(line)); } catch (Exception ignored) {}
+                }
+            }
+        } catch (Exception e) {
+            android.util.Log.e("AuditLog", "Failed to read audit events: " + e.getMessage(), e);
+        }
+        return events;
+    }
+
+    // ── Internal helpers ──────────────────────────────────────────────────────
+
+    /**
+     * If the active log exceeds MAX_FILE_BYTES, rename it to audit-events.old.jsonl
+     * (overwriting any previous backup) and start a fresh file.
+     * Called inside the synchronized append() block.
+     */
+    private void maybeRotate() {
+        if (!file.exists() || file.length() < MAX_FILE_BYTES) return;
+        File old = new File(file.getParentFile(), "audit-events.old.jsonl");
+        if (old.exists()) old.delete();
+        //noinspection ResultOfMethodCallIgnored
+        file.renameTo(old);
+        // file no longer exists; next FileOutputStream(file, true) creates a fresh one.
+    }
+
+    private static String nowUtc() {
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+        format.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return format.format(new Date());
+    }
+}

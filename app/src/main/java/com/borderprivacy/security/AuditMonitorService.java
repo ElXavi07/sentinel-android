@@ -27,7 +27,7 @@ public final class AuditMonitorService extends Service {
     static final String PREF_FORCE_NETWORK_RADIOS_OFF = "force_wifi_cellular_off";
     private static final long RADIO_ENFORCEMENT_INTERVAL_MS = 5 * 60 * 1000L;
     private AuditLog auditLog;
-    private DeviceStateManager stateManager;
+    private RadioAndUsbHardeningManager radioUsbHardeningManager;
     private BootStateTracker bootStateTracker;
     private ClipboardGuard clipboardGuard;
     private boolean receiverRegistered;
@@ -43,7 +43,7 @@ public final class AuditMonitorService extends Service {
         @Override
         public void run() {
             if (radioProtectionEnabled()) {
-                new Thread(() -> stateManager.enforceAirplaneLockAndNetworkRadiosOff("watchdog", lockedAirplaneModeState(), forceNetworkRadiosOff())).start();
+                new Thread(() -> radioUsbHardeningManager.enforceAirplaneLockAndNetworkRadiosOff("watchdog", lockedAirplaneModeState(), forceNetworkRadiosOff())).start();
                 handler.postDelayed(this, RADIO_ENFORCEMENT_INTERVAL_MS);
             }
         }
@@ -56,11 +56,11 @@ public final class AuditMonitorService extends Service {
                 boolean enabled = intent.getBooleanExtra("state", false);
                 auditLog.append("airplane_mode", "enabled=" + enabled);
                 if (airplaneModeLocked() && enabled != lockedAirplaneModeState()) {
-                    new Thread(() -> stateManager.enforceAirplaneLockAndNetworkRadiosOff("airplane mode toggle blocked", lockedAirplaneModeState(), forceNetworkRadiosOff())).start();
+                    new Thread(() -> radioUsbHardeningManager.enforceAirplaneLockAndNetworkRadiosOff("airplane mode toggle blocked", lockedAirplaneModeState(), forceNetworkRadiosOff())).start();
                     notifyEvent("Airplane mode locked", "Sentinel Privacy restored the protected airplane mode state.");
                 }
             } else if (("android.net.wifi.WIFI_STATE_CHANGED".equals(action) || "android.net.conn.CONNECTIVITY_CHANGE".equals(action)) && forceNetworkRadiosOff()) {
-                new Thread(() -> stateManager.enforceAirplaneLockAndNetworkRadiosOff(action, lockedAirplaneModeState(), true)).start();
+                new Thread(() -> radioUsbHardeningManager.enforceAirplaneLockAndNetworkRadiosOff(action, lockedAirplaneModeState(), true)).start();
             } else if (ACTION_USB_STATE.equals(action)) {
                 String detail = intent.getExtras() == null ? "changed" : intent.getExtras().toString();
                 auditLog.append("usb_state", detail);
@@ -72,7 +72,7 @@ public final class AuditMonitorService extends Service {
             } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 auditLog.append("screen_off", "Screen locked/off");
                 if (instantUsbLockEnabled()) {
-                    new Thread(() -> stateManager.instantUsbScreenOffLock("Screen off broadcast received")).start();
+                    new Thread(() -> radioUsbHardeningManager.instantUsbScreenOffLock("Screen off broadcast received")).start();
                     notifyEvent("USB data locked", "USB data locked - screen off.");
                 }
             } else {
@@ -85,7 +85,7 @@ public final class AuditMonitorService extends Service {
     public void onCreate() {
         super.onCreate();
         auditLog = new AuditLog(this);
-        stateManager = new DeviceStateManager(this);
+        radioUsbHardeningManager = new RadioAndUsbHardeningManager(this);
         bootStateTracker = new BootStateTracker(this);
         clipboardGuard = new ClipboardGuard(this);
         createChannel();
@@ -185,7 +185,7 @@ public final class AuditMonitorService extends Service {
         if (!hasUsbDataFunction(intent, detail)) {
             return;
         }
-        new Thread(() -> stateManager.blockUsbDataNow("USB data function detected: " + detail)).start();
+        new Thread(() -> radioUsbHardeningManager.blockUsbDataNow("USB data function detected: " + detail)).start();
     }
 
     private boolean hasUsbDataFunction(Intent intent, String detail) {

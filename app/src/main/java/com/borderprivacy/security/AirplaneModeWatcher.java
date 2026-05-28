@@ -44,7 +44,7 @@ public final class AirplaneModeWatcher extends BroadcastReceiver {
             new AuditLog(context).append("airplane_snapback",
                     "Airplane mode turned ON while locked to OFF; reverting.");
 
-            new Thread(() -> new RootShell().batch(new String[]{
+            new Thread(() -> ReceiverRootCommands.batch(context, "airplane snapback", new String[]{
                     "settings put global airplane_mode_on 0",
                     "cmd connectivity airplane-mode disable",
                     "am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false"
